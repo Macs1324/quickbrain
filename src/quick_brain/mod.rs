@@ -1,14 +1,14 @@
 pub mod activation;
 pub mod cost;
 pub mod layers;
+pub mod sequential;
 
 use crate::{
+    quick_brain::cost::Cost,
     quick_grad::{grad::Grad, grad_tape::GradTape, var::Var},
     quick_math::matrix::Matrix as RawMatrix,
 };
 use activation::Activation;
-
-use self::cost::Cost;
 
 pub type Matrix = RawMatrix<Var>;
 
@@ -31,214 +31,71 @@ pub trait Layer {
 
     fn adjust(&mut self, grad: &Grad, learning_rate: f64);
 
-    /// # Get Parameters
-    ///
+    /// # Get Parameters. Always in the same order
     fn parameters(&mut self) -> Vec<&mut Var>;
 }
 
-/// # Sequential
-/// A sequential model
-/// ## Example
-/// ```
-/// use quickbrain::quick_brain::Dense;
-/// use quickbrain::quick_brain::Activation;
-/// use quickbrain::quick_brain::Sequential;
-/// use quickbrain::quick_grad::grad_tape::GradTape;
-/// let t = GradTape::new();
-/// let mut model = Sequential::new();
-/// model.add_layer(Dense::new(&t, 2, 3, Activation::Sigmoid));
-/// model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
-/// ```
-pub struct Sequential {
-    pub layers: Vec<Box<dyn Layer>>,
+/// # Model
+/// A trait that just defines something that's able to process data, and expose trainable parameters
+pub trait Model {
+    fn forward(&self, tape: &GradTape, input: &Matrix) -> Matrix;
+    fn parameters(&mut self) -> Vec<&mut Var>;
 }
 
-impl Sequential {
-    /// # New
-    /// Creates a new Sequential model
-    /// ```
-    /// use quickbrain::quick_brain::{Sequential, Dense, Activation};
-    /// use quickbrain::quick_grad::grad_tape::GradTape;
-    /// let mut t = GradTape::new();
-    /// let mut model = Sequential::new();
-    /// model.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
-    /// model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
-    /// ```
-    pub fn new() -> Sequential {
-        Sequential { layers: vec![] }
-    }
+/// # Optimizer
+/// A trait for something that optimizes model parameters. Potentially with the help of internal
+/// state
+pub trait Optimizer {
+    fn step(&self, parameters: Vec<&mut Var>, y_hat: &Matrix, y: &Matrix);
+}
 
-    /// # Add Layer
-    /// Adds a layer to the model
-    /// The layer must implement the Layer trait
-    /// ```
-    /// use quickbrain::quick_brain::Dense;
-    /// use quickbrain::quick_brain::Activation;
-    /// use quickbrain::quick_brain::Sequential;
-    /// use quickbrain::quick_grad::grad_tape::GradTape;
-    /// let t = GradTape::new();
-    /// let mut model = Sequential::new();
-    /// model.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
-    /// ```
-    pub fn add_layer<L: Layer + 'static>(&mut self, layer: L) {
-        self.layers.push(Box::new(layer));
-    }
-
-    /// # Forward
-    /// Runs the model on the input
-    /// ```
-    /// use quickbrain::quick_brain::Dense;
-    /// use quickbrain::quick_brain::Activation;
-    /// use quickbrain::quick_brain::Sequential;
-    /// use quickbrain::quick_grad::grad_tape::GradTape;
-    /// use quickbrain::quick_math::matrix::Matrix;
-    ///
-    /// let t = GradTape::new();
-    /// let mut model = Sequential::new();
-    /// model.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
-    /// model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
-    /// let input = Matrix::g_from_array(&t, [[2.0, 1.0]]).transpose(&t);
-    /// let output = model.forward(&t, &input);
-    /// ```
-    pub fn forward(&self, tape: &GradTape, input: &Matrix) -> Matrix {
-        let mut r = input.clone();
-
-        let len = self.layers.len();
-        for i in 0..len {
-            r = self.layers[i].forward(tape, &r);
+/// # Stochastic Gradient Descent optimizer
+pub struct SGD {
+    cost: Cost,
+    learning_rate: f64,
+}
+impl SGD {
+    pub fn new(cost: Cost, lr: f64) -> Self {
+        Self {
+            cost,
+            learning_rate: lr,
         }
-
-        r
     }
+}
 
-    /// # Get Input Shape
-    /// Returns the input shape of the model
-    /// ```
-    /// use quickbrain::quick_brain::Dense;
-    /// use quickbrain::quick_brain::Activation;
-    /// use quickbrain::quick_brain::Sequential;
-    /// use quickbrain::quick_grad::grad_tape::GradTape;
-    /// let t = GradTape::new();
-    /// let mut model = Sequential::new();
-    /// model.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
-    /// model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
-    /// let input_shape = model.get_input_shape(); // [2, 1]
-    /// ```
-    pub fn get_input_shape(&self) -> Vec<usize> {
-        self.layers[0].get_input_shape()
-    }
+impl Optimizer for SGD {
+    fn step(&self, parameters: Vec<&mut Var>, y_hat: &Matrix, y: &Matrix) {
+        let loss = self.cost.get_f(y.clone(), y_hat.clone());
+        let grad = loss.backward();
 
-    /// # Get Output Shape
-    /// Returns the output shape of the model
-    /// ```
-    /// use quickbrain::quick_brain::Dense;
-    /// use quickbrain::quick_brain::Activation;
-    /// use quickbrain::quick_brain::Sequential;
-    /// use quickbrain::quick_grad::grad_tape::GradTape;
-    /// let t = GradTape::new();
-    /// let mut model = Sequential::new();
-    /// model.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
-    /// model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
-    /// let output_shape = model.get_output_shape(); // [1, 1]
-    /// ```
-    pub fn get_output_shape(&self) -> Vec<usize> {
-        self.layers[self.layers.len() - 1].get_output_shape()
-    }
-
-    /// # Parameters
-    /// Returns a vector of the parameters of the model
-    /// ```
-    /// use quickbrain::quick_brain::Dense;
-    /// use quickbrain::quick_brain::Activation;
-    /// use quickbrain::quick_brain::Sequential;
-    /// use quickbrain::quick_grad::grad_tape::GradTape;
-    ///
-    /// let t = GradTape::new();
-    /// let mut model = Sequential::new();
-    /// model.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
-    /// model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
-    /// let params = model.parameters();
-    /// ```
-    pub fn parameters(&mut self) -> Vec<&mut Var> {
-        let mut params = vec![];
-        for layer in self.layers.iter_mut() {
-            for param in layer.parameters() {
-                params.push(param);
-            }
-        }
-        params
-    }
-
-    /// # Fit
-    /// Trains the model on the given dataset
-    /// ```
-    /// use quickbrain::quick_brain::Dense;
-    /// use quickbrain::quick_brain::Activation;
-    /// use quickbrain::quick_brain::Sequential;
-    /// use quickbrain::quick_grad::grad_tape::GradTape;
-    /// use quickbrain::quick_math::matrix::Matrix;
-    /// use quickbrain::quick_brain::cost::Cost;
-    /// let t = GradTape::new();
-    /// let mut model = Sequential::new();
-    /// model.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
-    /// model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
-    /// let mut x = Matrix::g_from_array(&t, [[2.0, 1.0]]).transpose(&t);
-    /// let mut y = Matrix::g_from_array(&t, [[1.0]]);
-    /// model.fit(&t, &mut x, &mut y, 100, 0.1, Cost::MSE);
-    /// ```
-    pub fn fit(
-        &mut self,
-        tape: &GradTape,
-        x: &mut Matrix,
-        y: &mut Matrix,
-        epochs: usize,
-        learning_rate: f64,
-        cost: Cost,
-    ) {
-        // let pb = ProgressBar::new(epochs as u64);
-        for _ in 0..epochs {
-            let y_hat = self.forward(tape, x);
-            let loss = cost.get_f(y.clone(), y_hat.clone());
-
-            let grad = loss.backward();
-
-            let numof_layers = self.layers.len();
-            for i in (0..numof_layers).rev() {
-                let layer = &mut self.layers[i];
-                layer.adjust(&grad, learning_rate);
-            }
-
-            let mut things_to_keep = self.parameters();
-            for element in x.get_data_mut() {
-                things_to_keep.push(element);
-            }
-            for element in y.get_data_mut() {
-                things_to_keep.push(element);
-            }
-
-            tape.clear(things_to_keep);
+        for param in parameters {
+            let grad = grad[&param];
+            *param.value_mut() -= grad * self.learning_rate;
         }
     }
 }
 
 #[cfg(test)]
 mod test {
-    use crate::quick_math::shape::Shape;
+    use crate::{
+        quick_brain::{layers::Dense, sequential::Sequential},
+        quick_math::shape::Shape,
+    };
 
     use super::*;
 
     #[test]
     pub fn mlpp_simple() {
-        let mut t = GradTape::new();
+        let t = GradTape::new();
         let mut m = Sequential::new();
-        m.add_layer(Dense::new(&mut t, 2, 3, Activation::ReLU));
-        m.add_layer(Dense::new(&mut t, 3, 5, Activation::ReLU));
-        m.add_layer(Dense::new(&mut t, 5, 5, Activation::ReLU));
-        m.add_layer(Dense::new(&mut t, 5, 3, Activation::ReLU));
-        m.add_layer(Dense::new(&mut t, 3, 3, Activation::ReLU));
+        m.add_layer(Dense::new(&t, 2, 3, Activation::ReLU));
+        m.add_layer(Dense::new(&t, 3, 5, Activation::ReLU));
+        m.add_layer(Dense::new(&t, 5, 5, Activation::ReLU));
+        m.add_layer(Dense::new(&t, 5, 3, Activation::ReLU));
+        m.add_layer(Dense::new(&t, 3, 3, Activation::ReLU));
 
-        let input = Matrix::g_rand(&mut t, 2, 1);
-        let out_shape = m.forward(&mut t, &input).get_shape();
+        let input = Matrix::g_rand(&t, 2, 1);
+        let out_shape = m.forward(&t, &input).get_shape();
 
         assert_eq!(out_shape, Shape::new([3usize, 1]));
     }
@@ -265,15 +122,21 @@ mod test {
         let mut model = Sequential::new();
         model.add_layer(Dense::new(&t, 1, 2, Activation::NoActivation));
 
-        let mut x: Matrix = Matrix::g_from_array(&t, [[1.0], [2.0], [3.0]]).transpose(&t);
-        let mut y: Matrix =
+        let x: Matrix = Matrix::g_from_array(&t, [[1.0], [2.0], [3.0]]).transpose(&t);
+        let y: Matrix =
             Matrix::g_from_array(&t, [[5.0, 11.0], [9.0, 21.0], [13.0, 31.0]]).transpose(&t);
 
         let try1 = model.forward(&t, &x);
         println!("Try1: {:?}", try1);
         let loss1 = Cost::MSE.get_f(y.clone(), try1.clone());
         println!("Loss1: {}", loss1.value());
-        model.fit(&t, &mut x, &mut y, 1000, 0.01, Cost::MSE);
+        // model.fit(&t, &mut x, &mut y, 1000, 0.01, Cost::MSE);
+        let optimizer = SGD::new(Cost::MSE, 1e-3);
+        for _ in 0..1000 {
+            let y_hat = model.forward(&t, &x);
+            optimizer.step(model.parameters(), &y_hat, &y);
+            t.clear(model.parameters());
+        }
         let try2 = model.forward(&t, &x);
         println!("Try2: {:?}", try2);
         let loss2 = Cost::MSE.get_f(y.clone(), try2.clone());
@@ -288,17 +151,22 @@ mod test {
         model.add_layer(Dense::new(&t, 2, 3, Activation::Sigmoid));
         model.add_layer(Dense::new(&t, 3, 1, Activation::Sigmoid));
 
-        let mut x: Matrix =
-            Matrix::g_from_array(&t, [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
-                .transpose(&t);
-        let mut y: Matrix = Matrix::g_from_array(&t, [[0.0], [1.0], [1.0], [0.0]]).transpose(&t);
+        let x: Matrix = Matrix::g_from_array(&t, [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
+            .transpose(&t);
+        let y: Matrix = Matrix::g_from_array(&t, [[0.0], [1.0], [1.0], [0.0]]).transpose(&t);
 
         let try1 = model.forward(&t, &x);
         println!("{:?}", try1.get_shape());
         println!("Try1: {:?}", try1);
         let loss1 = Cost::MSE.get_f(y.clone(), try1.clone());
         println!("Loss1: {}", loss1.value());
-        model.fit(&t, &mut x, &mut y, 1000, 0.01, Cost::MSE);
+        // model.fit(&t, &mut x, &mut y, 1000, 0.01, Cost::MSE);
+        let optimizer = SGD::new(Cost::MSE, 1e-2);
+        for _ in 0..1000 {
+            let y_hat = model.forward(&t, &x);
+            optimizer.step(model.parameters(), &y_hat, &y);
+            t.clear(model.parameters());
+        }
         let try2 = model.forward(&t, &x);
         println!("Try2: {:?}", try2);
         let loss2 = Cost::MSE.get_f(y.clone(), try2.clone());

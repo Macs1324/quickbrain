@@ -1,2 +1,4 @@
+pub mod attention;
 pub mod dense;
-pub mod transformer;
+
+pub use dense::Dense;
