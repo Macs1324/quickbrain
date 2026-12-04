@@ -2,6 +2,7 @@ pub mod activation;
 pub mod cost;
 pub mod layers;
 pub mod sequential;
+pub mod transformer;
 
 use crate::{
     quick_brain::cost::Cost,
@@ -18,9 +19,6 @@ pub trait Layer {
     /// # Forward
     /// Performs a forward pass on the layer
     fn forward(&self, tape: &GradTape, input: &Matrix) -> Matrix;
-    /// # Get Activation
-    /// Returns the activation function of the layer
-    fn get_activation(&self) -> Activation;
 
     /// # Get Input Shape
     /// Returns the input shape of the layer
@@ -28,8 +26,6 @@ pub trait Layer {
     /// # Get Output Shape
     /// Returns the output shape of the layer
     fn get_output_shape(&self) -> Vec<usize>;
-
-    fn adjust(&mut self, grad: &Grad, learning_rate: f64);
 
     /// # Get Parameters. Always in the same order
     fn parameters(&mut self) -> Vec<&mut Var>;

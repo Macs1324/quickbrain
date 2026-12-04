@@ -12,7 +12,6 @@ use crate::{
 /// ## Methods
 /// - new: Creates a new Dense layer
 /// - forward: Performs a forward pass on the layer
-/// - get_activation: Returns the activation function of the layer
 pub struct Dense {
     pub weight: Matrix,
     pub bias: Matrix,
@@ -48,10 +47,6 @@ impl Layer for Dense {
             .map(self.activation.get_f())
     }
 
-    fn get_activation(&self) -> Activation {
-        self.activation
-    }
-
     fn get_input_shape(&self) -> Vec<usize> {
         vec![self.weight.get_cols(), 1]
     }
@@ -59,17 +54,6 @@ impl Layer for Dense {
     fn get_output_shape(&self) -> Vec<usize> {
         vec![self.weight.get_rows(), 1]
     }
-    fn adjust(&mut self, grad: &Grad, learning_rate: f64) {
-        for w in self.weight.get_data_mut() {
-            let grad = grad[&w];
-            *w.value_mut() -= learning_rate * grad;
-        }
-        for b in self.bias.get_data_mut() {
-            let grad = grad[&b];
-            *b.value_mut() -= learning_rate * grad;
-        }
-    }
-
     fn parameters(&mut self) -> Vec<&mut Var> {
         // println!("Dense:");
         // println!("weight:\n {:?}", self.weight);
